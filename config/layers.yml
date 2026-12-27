@@ -1,0 +1,59 @@
+layers:
+  SRC08:
+    stem: afo
+    geometry: csv_point
+    join: within
+    id: {prefix: "NCDEQ_AFO_", field: "ObjectId"}
+    fields: {source_object_id: "ObjectId", permit_id: "PERMITNUMBER", facility_name: "", animal_type_raw: "", permit_type_raw: "PERMIT_TYPE", permit_status_raw: "PERMIT_STATUS", reported_county: "COUNTY", owner: "OWNER", allow_count: "ALLOW_COUNT", total_live_weight: "TOTAL_LIVE_WEIGHT"}
+    numeric: ["allow_count", "total_live_weight"]
+    corrected_fields: {facility_name: "FACILITY", animal_type_raw: "DESC_"}
+  SRC09:
+    stem: superfund
+    geometry: polygon
+    join: intersects
+    area: true
+    id: {prefix: "", field: "EPA_ID"}
+    fields: {epa_id: "EPA_ID", site_name: "Site_Name", reported_address: "Address", reported_city: "City", reported_county: "County", reported_state: "State", reported_zip: "Zip_Code", epa_region: "Region", npl_status_raw: "NPL_Status", facility_url: "FACILITY_URL"}
+    status: {field: "npl_status_raw", target: "npl_status_group", regex: {deleted: "DELET", proposed: "PROPOS", final: "FINAL|CURRENT"}}
+  SRC10:
+    stem: brownfields
+    geometry: polygon
+    join: intersects
+    area: true
+    dissolve: true
+    id: {prefix: "BF_", field: "BF_Number", fallback: "BFID_", fallback_field: "BF_ID"}
+    fields: {bf_number: "BF_Number", bf_id: "BF_ID", bf_name: "BF_Name", reported_address: "Address", reported_city: "City", reported_county: "County", reported_acreage: "BF_Acreage", status_raw: "Status", contaminant_of_concern: "COC", contamination_source: "Source", restricted_media: "Restricted_Media", allowed_use: "Allowed_Use", instrument_status: "Instrument_Status", documents_link: "Rec_Docs_Link"}
+    status: {field: "status_raw", target: "status_group", exact: {recorded: "RECORDED", active_eligible: "ACTIVE ELIGIBLE", pending: "PENDING", inactive_eligible: "INACTIVE ELIGIBLE", no_further_interest: "NO FURTHER INTEREST", complete: "COMPLETE", rfr_pc_complete: "RFR PC COMPLETE", ineligible: "INELIGIBLE"}}
+  SRC11:
+    stem: wastewater
+    geometry: point
+    join: intersects
+    id: {prefix: "NPDES_", field: "PERMITNUMBER", oid: "ObjectId"}
+    fields: {npdes_permit_number: "PERMITNUMBER", facility_name: "FACILITY", permit_type: "PERMIT_TYPE", permit_status: "PERMIT_STATUS", original_issued_date: "ORIGINAL_ISSUED_DT", permit_effective_date: "PERMIT_EFFECTIVE_DATE", permit_expiration_date: "PERMIT_EXPIRATION_DT", facility_status: "FACILITY_STATUS", owner: "OWNER", owner_type: "OWNER_TYPE", reported_county: "COUNTY", region: "REGION", asbuilt_flow_gpd: "ASBUILTFLOWQTYGPD", source_url: "URL"}
+    numeric: ["asbuilt_flow_gpd"]
+    flags: {facility_active: {field: "FACILITY_ACTIVE", match_true: "1", na_false: false}, major: {field: "MAJOR", match_true: "1", na_false: true}}
+  SRC12:
+    stem: rmp
+    geometry: point
+    join: intersects
+    id: {prefix: "FRS_", field: "REG_ID", oid: "OBJECTID_1"}
+    fields: {frs_registry_id: "REG_ID", facility_name: "FAC_NAME", address: "LOC_ADD", city: "LOC_CITY", state: "LOC_STATE", zip: "LOC_ZIP", reported_state_county_fips: "STCOFIPS"}
+    flags: {rmp: {field: "RMP", match_true: "1"}, tri: {field: "TRI", match_true: "1"}, air_major: {field: "AIR_MAJOR", match_true: "1"}, rcra_tsd: {field: "RCRA_TSD", match_true: "1"}, rcra_lqg: {field: "RCRA_LQG", match_true: "1"}, npdes_major: {field: "NPDES_MAJ", match_true: "1"}, cer_npl: {field: "CER_NPL", match_true: "1"}, brownfield: {field: "BROWNFIELD", match_true: "1"}}
+  SRC13:
+    stem: substations
+    geometry: point
+    join: intersects
+    id: {prefix: "HIFLD_", field: "ID", oid: "source_object_id"}
+    fields: {hifld_id: "ID", facility_name: "NAME", city: "CITY", state: "STATE", zip: "ZIP", substation_type: "TYPE", status: "STATUS", reported_county: "COUNTY", reported_county_fips: "COUNTYFIPS", max_voltage_kv: "MAX_VOLT", min_voltage_kv: "MIN_VOLT", line_count: "LINES", max_voltage_inferred: "MAX_INFER", min_voltage_inferred: "MIN_INFER", source: "SOURCE", source_date: "SOURCEDATE", validation_method: "VAL_METHOD", validation_date: "VAL_DATE"}
+    numeric: ["max_voltage_kv", "min_voltage_kv", "line_count"]
+    sentinel: -999999
+  SRC14:
+    stem: hospitals
+    geometry: point
+    join: intersects
+    id: {prefix: "HIFLD_", field: "ID", oid: "source_object_id"}
+    fields: {hifld_id: "ID", hospital_name: "NAME", alternate_name: "ALT_NAME", address: "ADDRESS", city: "CITY", state: "STATE", zip: "ZIP", telephone: "TELEPHONE", hospital_type: "TYPE", status: "STATUS", population: "POPULATION", beds: "BEDS", total_staff: "TTL_STAFF", trauma: "TRAUMA", helipad: "HELIPAD", owner: "OWNER", reported_county: "COUNTY", reported_county_fips: "COUNTYFIPS", state_fips_reported: "ST_FIPS", naics_code: "NAICS_CODE", naics_description: "NAICS_DESC", source: "SOURCE", source_date: "SOURCEDATE", validation_method: "VAL_METHOD", validation_date: "VAL_DATE", website: "WEBSITE"}
+    numeric: ["population", "beds", "total_staff"]
+    sentinel: "negative"
+    na_tokens: ["", "NOT AVAILABLE", "N/A", "NA", "NULL"]
+    flags: {hospital_open_flag: {field: "STATUS", match_true: "OPEN", false_other: true}, helipad_flag: {field: "HELIPAD", match_true: ["Y", "YES"], match_false: ["N", "NO"]}}
