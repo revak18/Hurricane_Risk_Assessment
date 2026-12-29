@@ -17,7 +17,9 @@ list(
   tar_target(config_file, file.path(root, "config", "study.yml"), format = "file"),
   tar_target(hurdat_file, file.path(dat, "hurdat2_atlantic.txt"), format = "file"),
   tar_target(states_file, file.path(dat, "cb_2022_us_state_500k.zip"), format = "file"),
-  tar_target(frs_file,    file.path(dat, "national_single.zip"), format = "file"),
+  #tar_target(frs_file,    file.path(dat, "national_single.zip"), format = "file"),
+  tar_target(frs_file,    file.path(dat, "SRC16_national_single.zip"), format = "file"),
+  
   tar_target(tri_file,    file.path(dat, "US_2016.zip"), format = "file"),
   tar_target(census_file, file.path(dat, "SRC27_tabblock2010_48_pophu.zip"), format = "file"),
   tar_target(nrc_files,   file.path(dat, sprintf("CY%02d.xlsx", nrc_years %% 100)), format = "file"),
