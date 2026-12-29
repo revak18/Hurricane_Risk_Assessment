@@ -1,0 +1,150 @@
+tables:
+
+  manifest_entry:
+    key: [artifact_id]
+    columns: {artifact_id: chr, path: chr, sha256: chr, bytes: dbl, rows: int, schema: chr, profile: chr, inputs: chr, created_utc: datetime, code_version: chr}
+
+  qa_check:
+    key: [stage, check]
+    columns: {stage: chr, check: chr, value: dbl, expected: chr, status: chr, note: chr}
+
+  acquisition_record:
+    key: [source_id, request_id]
+    columns: {source_id: chr, request_id: chr, url: chr, query: chr, retrieved_utc: datetime, http_status: int, file: chr, bytes: dbl, sha256: chr, upstream_checksum: {type: chr, nullable: true}, upstream_version: {type: chr, nullable: true}, status: chr}
+
+  facility:
+    key: [id_system, facility_id]
+    columns: {id_system: chr, facility_id: chr, frs_registry_id: {type: chr, nullable: true}, name: chr, address: {type: chr, nullable: true}, city: {type: chr, nullable: true}, state: chr, zip: {type: chr, nullable: true}, county_geoid: {type: chr, nullable: true}, latitude: dbl, longitude: dbl, registry_year: {type: int, nullable: true}, source_id: chr}
+
+  hazard_feature_source:
+    key: [source_id, record_id]
+    columns: {source_id: chr, record_id: chr, name: chr, category: chr, status: {type: chr, nullable: true}, county_geoid: {type: chr, nullable: true}, geom: geom, snapshot: chr}
+
+  incident:
+    key: [incident_id]
+    columns: {incident_id: chr, source: chr, report_year: int, incident_date: {type: date, nullable: true}, state: {type: chr, nullable: true}, city: {type: chr, nullable: true}, address: {type: chr, nullable: true}, zip: {type: chr, nullable: true}, latitude: {type: dbl, nullable: true}, longitude: {type: dbl, nullable: true}, responsible_party: {type: chr, nullable: true}, description: {type: chr, nullable: true}, potential_flag: {type: chr, nullable: true}, regulated_entity: {type: chr, nullable: true}, evidence_status: chr, confirmed_release: {type: lgl, nullable: true}, release_verification: chr}
+
+  incident_material:
+    key: [incident_id, material_seq]
+    columns: {incident_id: chr, material_seq: int, material: chr, cas: {type: chr, nullable: true}, quantity: {type: dbl, nullable: true}, unit: {type: chr, nullable: true}}
+
+  storm_track:
+    key: [storm_id, datetime_utc]
+    columns:
+      storm_id: chr
+      name: chr
+      date: date
+      time: chr
+      datetime_utc: datetime
+      record_id: {type: chr, nullable: true}
+      status: chr
+      latitude: dbl
+      longitude: dbl
+      wind_kt: {type: dbl, nullable: true}
+      pressure_mb: {type: dbl, nullable: true}
+      r34_ne: {type: dbl, nullable: true}
+      r34_se: {type: dbl, nullable: true}
+      r34_sw: {type: dbl, nullable: true}
+      r34_nw: {type: dbl, nullable: true}
+      r50_ne: {type: dbl, nullable: true}
+      r50_se: {type: dbl, nullable: true}
+      r50_sw: {type: dbl, nullable: true}
+      r50_nw: {type: dbl, nullable: true}
+      r64_ne: {type: dbl, nullable: true}
+      r64_se: {type: dbl, nullable: true}
+      r64_sw: {type: dbl, nullable: true}
+      r64_nw: {type: dbl, nullable: true}
+      rmw_nm: {type: dbl, nullable: true}
+      radii_reported: lgl
+
+  storm_catalog:
+    key: [storm_id]
+    columns: {storm_id: chr, year: int, name: chr, start_date: date, end_date: date, max_wind_kt: dbl, min_pressure_mb: {type: dbl, nullable: true}, peak_category: chr, min_distance_km: dbl, landfalls: int, hurricane: lgl}
+
+  storm_cohort:
+    key: [storm_id]
+    columns: {storm_id: chr, selection_basis: chr, outcome_dependent_selection: lgl}
+
+  wind_observation_peak:
+    key: [station]
+    columns: {station: chr, glat: dbl, glon: dbl, observations: int, obs_sust: {type: dbl, nullable: true}, obs_gust: {type: dbl, nullable: true}, evidence_status: chr}
+
+  facility_buffer_features:
+    key: [facility_id, buffer_m]
+    columns: {facility_id: chr, buffer_m: int}
+
+  facility_feature_pair:
+    key: [facility_id, site_id]
+    columns: {facility_id: chr, site_id: chr, distance_m: dbl, inside: {type: lgl, nullable: true}, boundary_distance_m: {type: dbl, nullable: true}, colocated: {type: lgl, nullable: true}}
+
+  land_cover_composition:
+    key: [facility_id, buffer_m]
+    columns: {facility_id: chr, buffer_m: int, cdl_coverage_percent: dbl, dominant_cdl_code: dbl, dominant_broad_class: chr, broad_share_sum: dbl, agriculture_share: dbl}
+
+  radius_exposure_observation:
+    key: [facility_id, observation_index]
+    columns: {facility_id: chr, observation_index: int, datetime_utc: datetime, distance_nm: dbl, distance_miles: dbl, bearing_deg: dbl, quadrant: chr}
+
+  radius_exposure_facility:
+    key: [facility_id]
+    columns: {facility_id: chr}
+
+  facility_storm_environment:
+    key: [REGISTRY_ID, storm_id]
+    columns: {REGISTRY_ID: chr, storm_id: chr, glat: dbl, glon: dbl, min_km: dbl, vmax_sust: dbl, vmax_gust: dbl, glandsea: lgl, total_rain_mm: {type: dbl, nullable: true}, max_daily_rain_mm: {type: dbl, nullable: true}, rain_complete: lgl, census_year: int, population_1km: dbl, tri_year: int, tri_reporter_matched: lgl, score_ready: lgl, not_ready_reason: {type: chr, nullable: true}}
+
+  registry_candidate_evidence:
+    key: [incident_id, REGISTRY_ID]
+    columns: {incident_id: chr, workbook_year: int, REGISTRY_ID: chr, B1: lgl, B2: lgl, B3: lgl, B4: lgl, B5: lgl, B6: lgl, company_similarity: {type: dbl, nullable: true}, address_similarity: {type: dbl, nullable: true}, registered_before_incident: {type: lgl, nullable: true}}
+
+  incident_match_state:
+    key: [incident_id]
+    columns: {incident_id: chr, n_candidates: int, b8_n: int, final_n: int, final_status: chr, match_state: chr, review_state: {type: chr, nullable: true}, review_outcome: {type: chr, nullable: true}, b8_threshold: dbl, b8_threshold_status: chr}
+
+  benchmark_case:
+    key: [review_id]
+    columns: {review_id: chr, incident_id: chr, LOCATION_STATE: chr, status: chr, excluded: lgl, exclusion_reason: {type: chr, nullable: true}, reference_member: lgl, evidence_status: chr}
+
+  incident_facility_option:
+    key: [incident_id, REGISTRY_ID, storm_id, method, target_storm]
+    columns: {incident_id: chr, REGISTRY_ID: chr, storm_id: chr, method: chr, incident_date: date, storm_start: date, storm_end: date, target_storm: chr, in_target_population: lgl, eligible_exposure: lgl, D: {type: int, nullable: true}, contributes: lgl, weighting: chr, contribution_num: dbl, contribution_den: {type: dbl, nullable: true}, contribution: dbl, options_k: int}
+
+  incident_storm_attribution:
+    key: [incident_id, storm_id, method]
+    columns: {incident_id: chr, storm_id: chr, method: chr, n_storms: int, evidence: chr, attribution_status: chr}
+
+  external_outcome_pair:
+    key: [REGISTRY_ID, storm_id]
+    columns: {REGISTRY_ID: chr, storm_id: chr, evidence_status: chr, release_verification: chr}
+
+  exposure_denominator:
+    key: [REGISTRY_ID, target_storm]
+    columns: {REGISTRY_ID: chr, target_storm: chr, D: int}
+
+  priority:
+    key: [target_storm, REGISTRY_ID]
+    columns: {target_storm: chr, REGISTRY_ID: chr, formulation: chr, weighting: {type: chr, nullable: true}, beta: dbl, W: dbl, R: dbl, C: dbl, P: dbl, w_num: dbl, r_num: dbl, p_num: dbl, rank_den: dbl, E_num: dbl, E_den: dbl, E: dbl, L_min: dbl, L_nom: dbl, L_max: dbl, L_min_exact: {type: chr, nullable: true}, L_nom_exact: {type: chr, nullable: true}, L_max_exact: {type: chr, nullable: true}, L_exact: lgl, D_history: {type: int, nullable: true}, uncertainty: dbl, S_nom: dbl, min_km: dbl}
+
+  assignment_option:
+    key: []
+    columns: {target_storm: chr, incident_id: chr, REGISTRY_ID: {type: chr, nullable: true}, D: {type: int, nullable: true}, component: int}
+
+  certification:
+    key: [target_storm, REGISTRY_ID, formulation, weighting, beta]
+    columns: {target_storm: chr, REGISTRY_ID: chr, formulation: chr, weighting: chr, beta: dbl, environmental_rank: int, nominal_rank: int, lower_rank: int, upper_rank: int, method: chr}
+
+  turnover_result:
+    key: [target_storm, formulation, weighting, k]
+    columns: {target_storm: chr, formulation: chr, weighting: chr, k: int, guaranteed: int, certified_upper_bound: int, exact_maximum: int, bound_attained: lgl, feasible_thresholds: int}
+
+  turnover_witness:
+    key: [target_storm, formulation, scenario, rank]
+    columns: {target_storm: chr, formulation: chr, scenario: chr, rank: int, facility_id: chr}
+
+  validation_metric:
+    key: [scope, target_storm, method, k]
+    columns: {scope: chr, target_storm: chr, method: chr, k: int, positives: int, hits: int, recall: dbl, median_rank: dbl}
+
+  benchmark_review:
+    key: [review_id]
+    columns: {review_id: chr, incident_id: chr, reviewer: chr, review_date: date, verified_registry_id: {type: chr, nullable: true}, verified_facility_name: {type: chr, nullable: true}, decision: chr, evidence_url: {type: chr, nullable: true}, evidence_sha256: {type: chr, nullable: true}, notes: {type: chr, nullable: true}}
