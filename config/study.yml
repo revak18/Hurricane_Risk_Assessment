@@ -1,0 +1,153 @@
+universal:
+  drive_project: Science_Fair/ScienceFairProject2027/HazardGraph
+  random_seed: 2027
+  rng_kind: [Mersenne-Twister, Inversion, Rejection]
+  crs: {projected_epsg: 5070, geographic_epsg: 4326}
+  geodesy: {earth_mean_radius_km: 6371, knots_to_ms: 0.514444}
+
+  runtime:
+    proj_network: false
+    proj_grids_manifest: manifests/proj_grids.csv
+    proj_grids_location: HazardGraph_rebuild_runs/proj_grids
+    wind_model:
+      version: 0.1.5.9
+      commit: 03e80bebdb96e9f24978e1174218c7b2688f8516
+      settings: {tint: 0.25, gust_duration_cut: 20, sust_duration_cut: 20, max_dist: 2222.4}
+    archive_drive_path: Science_Fair/ScienceFairProject2027/HazardGraph/Colab_R_libraries/colab_r_libraries.zip
+    archive_library: ~/R/local-library
+    packages:
+      core: [yaml, readr, digest, jsonlite, rprojroot, fs]
+      spatial: [sf, geosphere]
+      acquisition: [curl, googledrive, xml2, httr2]
+      incidents: [readxl]
+      pipeline: [targets, dplyr, tidyr, ggplot2, terra, lpSolve]
+      exposure: [RANN, prism, foreign, units, stormwindmodel, weathermetrics]
+      matching: [stringdist]
+      analysis_later: [gmp, igraph, amadeus]
+      exploratory: [ranger, pROC, PRROC]
+
+  storage:
+    data_root_colab: /content/hazardgraph_repro
+    data_root_local: ~/hazardgraph_repro
+    publish_drive_root: null
+    protected_drive_prefixes:
+      - Science_Fair/ScienceFairProject2027/HazardGraph/Amadeus_Cloud_Downloads
+      - Science_Fair/ScienceFairProject2027/HazardGraph/scripts
+      - Science_Fair/ScienceFairProject2027/HazardGraph/Colab_R_libraries
+
+  storms:
+    hurdat2_header_pattern: "^[A-Z]{2}[0-9]{6},"
+    catalog_threshold_km: [0, 100, 200, 300]
+    study_distance_km: 300
+    state_exposure_km: 200
+    categories_kt: {TS: 34, H1: 64, H2: 83, H3: 96, H4: 113, H5: 137}
+
+profiles:
+
+  nrc_national_2004_2025:
+    years: [2004, 2025]
+    workbook_url_pattern: https://nrc.uscg.mil/FOIAFiles/CY{yy}.xlsx
+    pilot_states: [FL, LA, NC, NJ, NY, TX]
+    matching:
+      address_similarity_threshold: 0.90
+      threshold_grid: [0.85, 0.99, 0.01]
+      company_similarity_b3: 0.80
+      address_similarity_b5: 0.85
+      company_jaro_b7: 0.85
+      company_substring_min_chars: 5
+      jaro_prefix_weight: 0
+      rules: [B1, B2, B3, B4, B5, B6, B7, B8]
+      reference_exclusions: [HG138]
+    attribution:
+      distance_thresholds_km: [50, 100, 150, 200, 300, 500]
+      explicit_name_lag_days: 45
+      spatial_km: 200
+      state_proximity_km: 200
+      pilot_lag_days: 90
+      pilot_date_formats: ["%m/%d/%Y"]
+      name_pattern: "\\b(HURRICANE|TROPICAL STORM|STORM)\\s+{name}\\b"
+    nrc:
+      sheets: [INCIDENT_COMMONS, INCIDENT_DETAILS, MATERIAL_INVOLVED, CALLS]
+      screen_types: [FIXED, STORAGE TANK]
+      screen_cause: HURRICANE
+      storm_pattern: hurricane|tropical storm|storm surge
+      update_pattern: "(?i)UPDATE TO NRC REPORT\\s*#?\\s*([0-9]+)"
+      date_formats: ["%m/%d/%Y %H:%M", "%m/%d/%Y"]
+      excel_origin: "1899-12-30"
+      on_cycle: stop
+      quarantine_malformed_ids: [INCIDENT_DETAILS]
+    tceq:
+      rn_pattern: "^RN[0-9]{9}$"
+      rn_invalid: [RN000000000]
+      epa_id_pattern: "^[A-Z]{2}[A-Z0-9]{10}$"
+      air_candidate_lag_days: 45
+      positive_mass_units: [POUNDS, LBS, TONS, KILOGRAMS, KG, GRAMS]
+      positive_exclude_contaminant: OPACITY
+      positive_report_type: FINAL
+
+  tx_independent_2004_2024:
+    state_abbr: TX
+    state_fips: "48"
+    report_label: tx_cohort32
+    cohort: {states: [TX], years: [2004, 2024], max_distance_km: 200, borderline_km: 1, boundary_file: cb_2022_us_state_500k.zip}
+    historical: {tri_cutover: "07-01", census_vintages: [2000, 2010, 2020], population_vintage_rule: latest_before_year}
+    datum: {facility_point_epsg: 4269, census_2000_point_epsg: 4269, proj_network: false, transformation_grids: pinned}
+    census:
+      sf1_positions: {sumlev: [9, 11], geocomp: [12, 13], state: [30, 31], county: [32, 34], tract: [56, 61], block: [63, 66], pop100: [293, 301], intptlat: [311, 319], intptlon: [320, 329]}
+      state_totals: {"2000": 20851820, "2010": 25145561, "2020": 29145505}
+      files: {"2000": txgeo_uf1.zip, "2010": SRC27_tabblock2010_48_pophu.zip, "2020": SRC28_tl_2020_48_tabblock20.zip}
+    scoring:
+      max_track_distance_km: 200
+      exposure_radius_km: 200
+      exposure_storms: cohort
+      exposure_rule: date
+      catalog_years: [2004, 2025]
+      attribution_period: ["2004-01-01", "2024-12-31"]
+      b8_threshold: 0.92
+      b8_floor: 0.85
+      ready: score_ready
+      weightings: [original, unweighted, inverse_exposure, inverse_square_root]
+      primary_weighting: original
+      beta: 1
+      budgets: [50, 500]
+      certification:
+        ks: [50, 500]
+        primary: original
+        weightings: [original, unweighted, inverse_exposure, inverse_square_root]
+        betas: [[1, 2], [2, 1]]
+        turnover_k: 50
+        mc_scenarios: 5000
+        seed: 2027
+        replay_facilities: 10
+        ilp_facilities: 3
+        inspection_budgets: [10, 25, 50, 100, 250, 500]
+        leave_one_out: true
+        bootstrap: 2000
+        outcome_set: facility_linked
+        miss_budgets: [0, 1, 2, 5]
+        exhaustive_joint_states: 10000
+    tceq_review_2026_12:
+      outcome_rules: {max_site_km: 2, address_similarity: 0.85, max_days_apart: 1, harvey: AL092017}
+      outcome_sets: [facility_linked, storm_text_attributed, non_harvey_no_overlap_candidate]
+
+  la_independent_2004_2024:
+    extends: tx_independent_2004_2024
+    state_abbr: LA
+    state_fips: "22"
+    report_label: la_cohort41
+    cohort: {states: [LA]}
+    census:
+      state_totals: {"2000": 4468976, "2010": 4533372, "2020": 4657757}
+      files: {"2000": census/lageo_uf1.zip, "2010": census/tabblock2010_22_pophu.zip, "2020": census/tl_2020_22_tabblock20.zip}
+    tceq_review_2026_12: null
+
+  nc_independent_2004_2024:
+    extends: tx_independent_2004_2024
+    state_abbr: NC
+    state_fips: "37"
+    report_label: nc_cohort65
+    cohort: {states: [NC]}
+    census:
+      state_totals: {"2000": 8049313, "2010": 9535483, "2020": 10439388}
+      files: {"2000": census/ncgeo_uf1.zip, "2010": census/tabblock2010_37_pophu.zip, "2020": census/tl_2020_37_tabblock20.zip}
+    tceq_review_2026_12: null
