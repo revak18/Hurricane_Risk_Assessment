@@ -5,8 +5,11 @@ library(targets)
 root <- Sys.getenv("HG_ROOT"); dat <- Sys.getenv("HG_DATA")
 profile   <- "tx_independent_2004_2024"
 storm_id  <- "AL092017"           # Harvey
-nrc_years <- c(2005L, 2008L)      # Rita and Ike; use 2004:2025 for the full run
-mc_draws  <- 500                  # random samples; 5000 for the full run
+#nrc_years <- c(2005L, 2008L)      # Rita and Ike; use 2004:2025 for the full run
+nrc_years <- c(2004:2025)          # all NRC years
+#mc_draws  <- 500                  # random samples; 5000 for the full run
+mc_draws  <- 5000                  # full run
+
 
 tar_option_set(packages = c("sf", "terra", "stormwindmodel"), memory = "transient", garbage_collection = TRUE)
 for (f in list.files(file.path(root, "final_code", "R"), "\\.R$", full.names = TRUE)) source(f)
