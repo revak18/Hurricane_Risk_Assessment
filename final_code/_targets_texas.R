@@ -47,6 +47,7 @@ list(
   tar_target(tri_files,    file.path(dat, sprintf("US_%d.zip", tri_years)), format = "file"),
   tar_target(rain_files,   file.path(dat, "prism", sprintf("prism_%s.zip", sort(unique(unlist(Map(function(a, b)
                              format(seq(a, b, by = "day"), "%Y%m%d"), cohort$start_date, cohort$end_date)))))), format = "file"),
+  tar_target(tceq_files,   file.path(dat, c("tceq_adjudicated_consensus_127.csv", "tceq_nrc_overlap_enriched.csv")), format = "file"),
 
   # Step 1: storms and facilities
   tar_target(hurdat,  hg_hurdat2(hurdat_file)),
@@ -80,18 +81,31 @@ list(
   # Step 4: score and rank
   tar_target(scored, hg_score_cohort(facility_env, past, unlist(settings$scoring$weightings), settings$scoring$beta, settings$scoring$ready)),
 
+  # TCEQ spill records matched to facilities. Used only to describe results at the end; they never enter the score.
+  tar_target(tceq, { rd <- function(f) as.data.frame(readr::read_csv(f, col_types = readr::cols(.default = "c"), progress = FALSE))
+    u <- settings$tceq_review_2026_12$outcome_rules
+    x <- hg_tceq_outcomes(rd(tceq_files[1]), rd(tceq_files[2]), u$harvey, u$max_site_km, u$address_similarity, u$max_days_apart)
+    lapply(x$datasets, function(d) data.frame(target_storm = d$storm_id, REGISTRY_ID = d$registry_id, overlap_state = d$overlap_state)) }),
+  tar_target(tceq_pairs, unique(tceq$facility_linked[c("target_storm", "REGISTRY_ID")])),
+
   # Step 5: certification and turnover (ONE BRANCH PER STORM), then outputs
   tar_target(cert_settings, { z <- c(settings$scoring$certification, ready = settings$scoring$ready, cores = 1L); z$mc_scenarios <- mc_draws; z }),
   tar_target(study, hg_certification_study(environment$data, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings),
              pattern = map(storm_ids, environment), iteration = "list"),
-  tar_target(final, hg_study_outcomes(hg_combine(unname(study)), cert_settings, past$contributions, facility_env, periods)),
+  tar_target(final, hg_study_outcomes(hg_combine(unname(study)), cert_settings, past$contributions, facility_env, periods, tceq_pairs)),
+  tar_target(extra, hg_certification_supplement(environment$data, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings, past$denominators),
+             pattern = map(storm_ids, environment), iteration = "list"),
+  tar_target(supplement, { x <- hg_combine(unname(extra)); x$facility <- final$facility; x <- hg_supplement_outcomes(x, cert_settings, tceq)
+                           x$nominal_outside$facility_position <- NULL; x }),
   tar_target(headlines, hg_study_headlines(final, "cohort32")),
-  tar_target(passed, { stopifnot(length(scored) == 4, setequal(final$turnover$target_storm, cohort$storm_id), is.null(final$limitations),
+  tar_target(passed, { stopifnot(length(scored) == 4, setequal(final$turnover$target_storm, cohort$storm_id), is.null(final$limitations), is.null(supplement$limitations),
                                  all(final$turnover$replay_agree), all(final$solver_ilp$agree == final$solver_ilp$checked),
                                  all(final$solver_replay$agree == final$solver_replay$replayed), all(final$leakage$clean)); TRUE }),
   tar_target(reports, { passed; c(hg_table("texas_headlines", headlines), hg_table("texas_storms", storm_summary),
                                   hg_table("texas_certification", final$certification), hg_table("texas_turnover", final$turnover),
                                   hg_table("texas_environment_vs_history", final$environment_vs_history),
+                                  unlist(lapply(intersect(c("recall", "paired", "bootstrap"), names(final)), function(n) hg_table(paste0("texas_", n), final[[n]]))),
+                                  unlist(lapply(names(Filter(is.data.frame, supplement)), function(n) hg_table(paste0("texas_", n), supplement[[n]]))),
                                   hg_figure("texas_certification", hg_fig_certification(final$certification)),
                                   hg_figure("texas_turnover", hg_fig_turnover(final$turnover))) }, format = "file")
 )
