@@ -22,7 +22,7 @@ SRC20,Air emission event incidents and contaminants (greg-randall/tceq-air-quali
 SRC21,Emission event report detail pages,http,"{""url"":""https://www2.tceq.texas.gov/oce/eer/index.cfm?fuseaction=main.getDetails&target={incident_id}""}"
 SRC22,ASOS wind observations,http,"{""url"":""https://mesonet.agron.iastate.edu/cgi-bin/request/asos.py"",""query"":{""data"":[""sknt"",""gust""],""tz"":""Etc/UTC"",""format"":""onlycomma"",""latlon"":""yes"",""missing"":""M"",""report_type"":[3,4]}}"
 SRC23,Harvey StickNet peak wind observations (10 stations),none,{}
-SRC24,PRISM daily precipitation 4 km,r_package,"{""package"":""prism"",""function"":""get_prism_dailys"",""type"":""ppt"",""resolution"":""4km""}"
+SRC24,PRISM daily precipitation 4 km,http,"{""url"":""https://services.nacse.org/prism/data/get/us/4km/ppt/{date}?format=bil""}"
 SRC25,National Flood Hazard Layer county products,http,"{""url"":""https://msc.fema.gov/portal/downloadProduct?productID=NFHL_{county}C""}"
 SRC26,2000 Summary File 1 Texas geographic header (txgeo_uf1),http,"{""url"":""https://www2.census.gov/census_2000/datasets/Summary_File_1/{state_name}/{state_lower}geo_uf1.zip""}"
 SRC27,"2010 TIGER block population (TABBLOCK2010 POPHU, TX)",http,"{""url"":""https://www2.census.gov/geo/tiger/TIGER2010BLKPOPHU/tabblock2010_{state_fips}_pophu.zip""}"
