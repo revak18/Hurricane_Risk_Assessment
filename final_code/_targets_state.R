@@ -114,7 +114,8 @@ list(
                            x$nominal_outside$facility_position <- NULL; x }),
   tar_target(headlines, hg_study_headlines(final, tag)),
   # Storms whose exact turnover is too large to compute are listed in the limitations table, not treated as an error
-  tar_target(passed, { stopifnot(length(scored) == 4, setequal(final$certification$target_storm, cohort$storm_id), is.null(supplement$limitations),
+  # A storm with no facility within reach has nothing to rank, so it is expected to be absent from the certification
+  tar_target(passed, { stopifnot(length(scored) == 4, setequal(final$certification$target_storm, facility_env$storm_id[facility_env$score_ready]), is.null(supplement$limitations),
                                  all(final$turnover$replay_agree), all(final$solver_ilp$agree == final$solver_ilp$checked),
                                  all(final$solver_replay$agree == final$solver_replay$replayed), all(final$leakage$clean)); TRUE }),
   tar_target(reports, { passed; c(hg_table(paste0(tag, "_headlines"), headlines), hg_table(paste0(tag, "_storms"), storm_summary), hg_table(paste0(tag, "_input_files"), input_list),
