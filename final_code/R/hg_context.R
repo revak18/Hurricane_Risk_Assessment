@@ -215,8 +215,10 @@ hg_attach_context <- function(facility_env, frs_context, ready = "rain_complete"
 }
 
 # Five equal components: wind, rain, population, TRI and context. Singletons are skipped.
-hg_context_score <- function(env, ready = "rain_complete") {
-  .hg_chk_ready(ready)
+# rule "rank" (main score): context is the within-storm rank of the factor count.
+# rule "share" (sensitivity check): context is the plain share of the factors present.
+hg_context_score <- function(env, ready = "rain_complete", rule = c("rank", "share")) {
+  rule <- match.arg(rule); .hg_chk_ready(ready); nf <- length(.hg_context_flags)
   req <- c("storm_id", "REGISTRY_ID", ready, "vmax_sust", "total_rain_mm", "population_1km",
            "tri_reporter_matched", "min_km", "context_count", "context_num", "context_den")
   if (length(miss <- setdiff(req, names(env)))) stop("env lacks: ", paste(miss, collapse = ", "))
@@ -241,10 +243,14 @@ hg_context_score <- function(env, ready = "rain_complete") {
     if (any(ctx != rank_num(v))) stop("Stale context ranks in storm ", label, "; rerun hg_attach_context")
 
     w <- rank_num(a[[1]]); r <- rank_num(a[[2]]); p <- rank_num(a[[3]])
-    den <- n - 1; num <- w + r + p + cc * den + ctx
+    den <- n - 1; num <- w + r + p + cc * den + ctx; e_den <- 5 * den
+    if (rule == "share") {
+      if (any(v != round(v) | v > nf)) stop("context_count must be a whole number from 0 to ", nf, " in storm ", label)
+      num <- nf * (w + r + p + cc * den) + v * den; e_den <- 5 * nf * den; ctx <- v; cd <- rep(nf, n)
+    }
     data.frame(target_storm = s$storm_id, REGISTRY_ID = s$REGISTRY_ID, formulation = "context",
-               W = w / den, R = r / den, C = cc, P = p / den, context_rank = ctx / den, context_num = ctx, context_den = cd,
-               w_num = w, r_num = r, p_num = p, rank_den = den, E_num = num, E_den = 5 * den, E = num / (5 * den),
+               W = w / den, R = r / den, C = cc, P = p / den, context_rule = rule, context_rank = ctx / cd, context_num = ctx, context_den = cd,
+               w_num = w, r_num = r, p_num = p, rank_den = den, E_num = num, E_den = e_den, E = num / e_den,
                min_km = hg_num(s$min_km), stringsAsFactors = FALSE)
   }))
   if (is.null(out)) { message("No scoreable facilities for the requested storm(s)"); return(NULL) }
@@ -252,8 +258,8 @@ hg_context_score <- function(env, ready = "rain_complete") {
 }
 
 # Exact certification and turnover of the context-adjusted score, primary history weighting only (beta = 1, fail-fast).
-hg_context_study <- function(env, contributions, cfg, log = message) {
-  E <- hg_context_score(env, cfg[["ready"]]); if (is.null(E)) return(list())
+hg_context_study <- function(env, contributions, cfg, log = message, rule = "rank") {
+  E <- hg_context_score(env, cfg[["ready"]], rule); if (is.null(E)) return(list())
   w <- cfg[["primary"]]; ks <- unlist(cfg[["ks"]]); k <- cfg[["turnover_k"]]
   B <- hg_history_bounds(contributions, w); graph <- hg_assignment_graph(contributions)
   hg_combine(lapply(split(E, E$target_storm), function(e) {
@@ -266,7 +272,7 @@ hg_context_study <- function(env, contributions, cfg, log = message) {
     turnover <- cbind(tu$result, replay_agree = replay,
                       mc[c("scenarios", "pairs", "median_sampled", "p95_sampled", "maximum_sampled", "apparent_stable")],
                       exact_minus_sampled = tu$result$exact_maximum - mc$maximum_sampled)
-    log(sprintf("Context score finished %s (replay_agree = %s)", s, replay))
+    log(sprintf("Context score (%s) finished %s (replay_agree = %s)", rule, s, replay))
     list(certification = r$audit, facility = r$cert[setdiff(names(r$cert), "pos")], turnover = turnover)
   }))
 }
@@ -296,6 +302,18 @@ hg_context_factors <- function(context, consequence, env, k = 50) {
     data.frame(target_storm = context$target_storm[i][1], factor = sub("_flag$", "", f), k = k, facilities = length(i),
                with_factor = sum(has), top_k_before = sum(has & b$nominal_rank[i] <= k),
                top_k_after = sum(has & context$nominal_rank[i] <= k), stringsAsFactors = FALSE)
+  }))))
+  if (!is.null(out)) rownames(out) <- NULL; out
+}
+
+# Does the combining rule matter? Top-k overlap of the rank rule, the share rule and the consequence score.
+hg_context_rules <- function(rank, share, consequence, env, ks = c(50, 500)) {
+  b <- .hg_align_context(rank, consequence, env)$b; .hg_align_context(share, consequence, env)
+  key <- function(d) paste(d$target_storm, d$REGISTRY_ID, sep = "\r"); s <- share[match(key(rank), key(share)), , drop = FALSE]
+  out <- do.call(rbind, lapply(split(seq_len(nrow(rank)), as.character(rank$target_storm)), function(i) do.call(rbind, lapply(unique(ks), function(k) {
+    r <- rank$nominal_rank[i] <= k; h <- s$nominal_rank[i] <= k; o <- b$nominal_rank[i] <= k
+    data.frame(target_storm = rank$target_storm[i][1], k = k, places = sum(r), rank_and_share = sum(r & h),
+               rank_and_consequence = sum(r & o), share_and_consequence = sum(h & o), all_three = sum(r & h & o), stringsAsFactors = FALSE)
   }))))
   if (!is.null(out)) rownames(out) <- NULL; out
 }
