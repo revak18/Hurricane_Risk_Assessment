@@ -203,13 +203,24 @@ list(
                                                   do.call(rbind, unname(context_env)), unlist(cert_settings$ks))),
   tar_target(context_factors,  hg_context_factors(context_final$facility, final$facility[final$facility$formulation == "consequence", ],
                                                   do.call(rbind, unname(context_env)), cert_settings$turnover_k)),
+  # Sensitivity check: the same score with context as the plain share of factors present
+  tar_target(share_branch,     hg_context_study(context_env, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings, rule = "share"),
+             pattern = map(storm_ids, context_env), iteration = "list"),
+  tar_target(share_final,      hg_combine(unname(share_branch))),
+  tar_target(share_factors,    hg_context_factors(share_final$facility, final$facility[final$facility$formulation == "consequence", ],
+                                                  do.call(rbind, unname(context_env)), cert_settings$turnover_k)),
+  tar_target(context_rules,    hg_context_rules(context_final$facility, share_final$facility, final$facility[final$facility$formulation == "consequence", ],
+                                                do.call(rbind, unname(context_env)), unlist(cert_settings$ks))),
   tar_target(context_reports,  { passed
     turn <- require_table(context_final$turnover, "replay_agree", "Context turnover")
     cert <- require_table(context_final$certification, "target_storm", "Context certification")
-    stopifnot(all(turn$replay_agree %in% TRUE), setequal(cert$target_storm, final$certification$target_storm))
+    stopifnot(all(turn$replay_agree %in% TRUE), setequal(cert$target_storm, final$certification$target_storm),
+              all(share_final$turnover$replay_agree %in% TRUE), setequal(share_final$certification$target_storm, final$certification$target_storm))
     c(hg_table(paste0(tag, "_context_input_files"), context_input_list), hg_table(paste0(tag, "_context_coverage"), context$summary),
       hg_table(paste0(tag, "_context_certification"), context_final$certification), hg_table(paste0(tag, "_context_turnover"), context_final$turnover),
-      hg_table(paste0(tag, "_context_changes"), context_changes), hg_table(paste0(tag, "_context_factors"), context_factors)) }, format = "file"),
+      hg_table(paste0(tag, "_context_changes"), context_changes), hg_table(paste0(tag, "_context_factors"), context_factors),
+      hg_table(paste0(tag, "_context_share_turnover"), share_final$turnover), hg_table(paste0(tag, "_context_share_factors"), share_factors),
+      hg_table(paste0(tag, "_context_rules"), context_rules)) }, format = "file"),
 
   # Final checksum manifest covering both main and context reports (excludes manifest itself)
   tar_target(report_manifest, {
