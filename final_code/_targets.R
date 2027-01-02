@@ -1,38 +1,69 @@
-# HazardGraph pipeline: one script for Texas, Louisiana and North Carolina, storms of 2004-2024.
-# HG_PROFILE picks the state: tx_independent_2004_2024, la_independent_2004_2024 or nc_independent_2004_2024.
-# HG_STORMS is optional and limits the run to some storms, e.g. AL092017 for Harvey alone (separate several with commas).
-# Needs HG_ROOT (repo folder), HG_DATA (input files) and HG_REPORTS (output folder), all set in the runner notebook.
-# Use a separate targets store for each state, and for each limited run.
+# HazardGraph pipeline: TX, LA, NC (2004-2024). Needs HG_ROOT, HG_DATA, HG_REPORTS, HG_PROFILE; HG_STORMS optional.
 library(targets)
 
 root <- Sys.getenv("HG_ROOT"); dat <- Sys.getenv("HG_DATA")
-profile   <- Sys.getenv("HG_PROFILE")
-if (!grepl("^(tx|la|nc)_independent_2004_2024$", profile)) stop("Set HG_PROFILE to the tx, la or nc profile, e.g. tx_independent_2004_2024")
-storms    <- trimws(strsplit(Sys.getenv("HG_STORMS"), ",")[[1]])                                  # empty = all storms
-tag       <- paste0(substr(profile, 1, 2), "_", if (length(storms)) paste(storms, collapse = "_") else "cohort")   # name used in the output tables
-nrc_years <- 2004:2025
-mc_draws  <- 5000
+rep_dir <- Sys.getenv("HG_REPORTS"); profile <- Sys.getenv("HG_PROFILE")
+if (!nzchar(root) || !dir.exists(root)) stop("Set HG_ROOT to an existing repo folder")
+if (!nzchar(dat)  || !dir.exists(dat))  stop("Set HG_DATA to an existing input folder")
+if (!nzchar(rep_dir)) stop("Set HG_REPORTS to an output folder")
+dir.create(rep_dir, recursive = TRUE, showWarnings = FALSE)
+if (!grepl("^(tx|la|nc)_independent_2004_2024$", profile)) stop("Set HG_PROFILE to tx, la or nc, e.g. tx_independent_2004_2024")
+
+storms <- trimws(strsplit(Sys.getenv("HG_STORMS"), ",")[[1]]); storms <- storms[nzchar(storms)]
+tag    <- paste0(substr(profile, 1, 2), "_", if (length(storms)) paste(storms, collapse = "_") else "cohort")
+nrc_years <- 2004:2025; mc_draws <- 5000
 
 tar_option_set(packages = c("sf", "terra", "stormwindmodel"), memory = "transient", garbage_collection = TRUE)
 for (f in list.files(file.path(root, "final_code", "R"), "\\.R$", full.names = TRUE)) source(f)
 hg_proj_network(FALSE)
 
-# Downloads the files that are not already in the data folder, using the link for that source in config/sources.csv.
-# `dest` holds the file names; each entry of `values` fills the {..} parts of the link, one value per file.
+source_params <- function(sources, id) {
+  j <- which(sources$source_id == id)
+  if (length(j) != 1L) stop("Expected one source entry for ", id)
+  sources$params[[j]]
+}
+
+require_table <- function(x, cols, label, nonempty = TRUE) {
+  if (!is.data.frame(x) || !all(cols %in% names(x)) || (nonempty && !nrow(x)))
+    stop(label, ": missing or empty verification evidence")
+  x
+}
+
+scoreable_storms <- function(env, ready) {
+  s <- env$storm_id[hg_lgl(env[[ready]]) %in% TRUE]
+  names(which(table(s) >= 2L))
+}
+
 fetch <- function(sources, id, dest, values) {
-  link <- sources$params[[match(id, sources$source_id)]]$url; dest <- file.path(dat, dest)
+  link <- source_params(sources, id)$url; dest <- file.path(dat, dest)
   if (is.null(link)) stop(id, " has no download link in sources.csv")
-  readable <- function(f) !inherits(tryCatch(suppressWarnings(utils::unzip(f, list = TRUE)), error = identity), "error")
+  invisible(lapply(unique(dirname(dest)), dir.create, recursive = TRUE, showWarnings = FALSE))
+  readable <- function(f) {
+    z <- tryCatch(suppressWarnings(utils::unzip(f, list = TRUE)), error = function(e) NULL)
+    is.data.frame(z) && nrow(z) > 0L
+  }
   for (i in which(!file.exists(dest))) {
     u <- link; for (k in names(values)) u <- gsub(paste0("{", k, "}"), values[[k]][i], u, fixed = TRUE)
     part <- paste0(dest[i], ".part"); hg_fetch_http(u, part)
-    if (!readable(part)) { unlink(part); stop("Not a zip file (the site may be busy, run again): ", u) }
-    file.rename(part, dest[i]); message("Downloaded ", basename(dest[i])); Sys.sleep(1)
+    if (!readable(part)) { unlink(part); stop("Not a readable non-empty zip (site may be busy, run again): ", u) }
+    if (!file.rename(part, dest[i])) { unlink(part); stop("Could not save ", dest[i]) }
+    message("Downloaded ", basename(dest[i])); Sys.sleep(1)
   }
   dest
 }
 
-# Census blocks stay in memory while consecutive storms use the same census (storms run in census order)
+fetch_layer <- function(sources, id, dest, state) {
+  dest <- file.path(dat, dest); p <- source_params(sources, id)
+  if (is.null(p$url)) stop(id, " has no download link in sources.csv")
+  dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
+  if (!file.exists(dest)) {
+    part <- sub("\\.geojson$", "_part.geojson", dest); hg_fetch_arcgis(p$url, part, where = gsub("{state}", state, p$where, fixed = TRUE))
+    if (!file.rename(part, dest)) { unlink(part); stop("Could not save ", dest) }
+    message("Downloaded ", basename(dest))
+  }
+  dest
+}
+
 kept <- new.env()
 blocks_for <- function(vintage, settings) {
   if (!identical(kept$vintage, vintage)) {
@@ -44,7 +75,6 @@ blocks_for <- function(vintage, settings) {
   kept$blocks
 }
 
-# Wind, rain, population and TRI flag at every facility, for one storm
 one_storm <- function(id, cohort, inputs, hurdat, frs, tri, settings, wind_set) {
   s <- cohort[cohort$storm_id == id, ]; i <- inputs[inputs$storm_id == id, ]
   rain <- hg_prism_snapshot(seq(s$start_date, s$end_date, by = "day"), file.path(dat, "prism"))
@@ -54,8 +84,8 @@ one_storm <- function(id, cohort, inputs, hurdat, frs, tri, settings, wind_set) 
 }
 
 list(
-  # Settings and input files (a changed file reruns only the steps that use it)
-  tar_target(config_file, file.path(root, "config", "study.yml"), format = "file"),
+  # Config & input files
+  tar_target(config_file,  file.path(root, "config", "study.yml"), format = "file"),
   tar_target(settings,     { config_file; hg_config(profile, root)$profile }),
   tar_target(wind_set,     { config_file; hg_config(profile, root)$universal$runtime$wind_model$settings }),
   tar_target(nrc_settings, { config_file; hg_config("nrc_national_2004_2025", root)$profile }),
@@ -76,11 +106,10 @@ list(
   tar_target(input_list,   { f <- c(hurdat_file, states_file, frs_file, nrc_files, census_files, tri_files, rain_files)
                              data.frame(file = substring(f, nchar(dat) + 2), bytes = file.size(f), md5 = unname(tools::md5sum(f))) }),
 
-  # Step 1: storms and facilities
+  # Step 1: storms & facilities
   tar_target(hurdat,  hg_hurdat2(hurdat_file)),
   tar_target(states,  sf::st_read(paste0("/vsizip/", states_file), quiet = TRUE)),
   tar_target(cohort,  hg_independent_cohort(hurdat, states, settings$cohort, settings$cohort$borderline_km)),
-  # The storms to score. A limited run still uses the whole cohort as history, so its results equal the full run's.
   tar_target(inputs,  { x <- hg_cohort_inputs(cohort, unlist(settings$historical$census_vintages), settings$historical$tri_cutover)
                         if (length(bad <- setdiff(storms, x$storm_id))) stop("Not in this state's storm list: ", paste(bad, collapse = ", "))
                         if (length(storms)) x[x$storm_id %in% storms, ] else x }),
@@ -89,17 +118,17 @@ list(
   tar_target(frs,     hg_frs_inventory(frs_file, settings$state_abbr)$data),
   tar_target(tri,     hg_tri_history(do.call(rbind, Map(function(f, y) hg_tri_history_records(f, y, settings$state_abbr), tri_files, tri_years)), tri_years)$data),
 
-  # Step 2: what each facility faced (ONE BRANCH PER STORM)
-  tar_target(storm_ids,   inputs$storm_id[order(inputs$population_vintage, inputs$storm_id)]),
-  tar_target(environment, { census_files; rain_files; one_storm(storm_ids, cohort, inputs, hurdat, frs, tri, settings, wind_set) },
+  # Step 2: per-storm environment
+  tar_target(storm_ids,     inputs$storm_id[order(inputs$population_vintage, inputs$storm_id)]),
+  tar_target(environment,   { census_files; rain_files; one_storm(storm_ids, cohort, inputs, hurdat, frs, tri, settings, wind_set) },
              pattern = map(storm_ids), iteration = "list"),
-  tar_target(facility_env, { x <- do.call(rbind, lapply(unname(environment), `[[`, "data")); rownames(x) <- NULL; x }),
+  tar_target(facility_env,  { x <- do.call(rbind, lapply(unname(environment), `[[`, "data")); rownames(x) <- NULL; x }),
   tar_target(storm_summary, do.call(rbind, Map(function(e, s) cbind(target_storm = s, e$summary), unname(environment), storm_ids))),
 
   # Step 3: past incidents
   tar_target(incidents, { x <- hg_nrc_national(Map(function(f, y) hg_nrc_year(f, y, nrc_settings$nrc), nrc_files, nrc_years))$incidents
                           x[x$LOCATION_STATE %in% settings$state_abbr & !x$national_duplicate, ] }),
-  tar_target(near, hg_state_exposure(catalog$recent[catalog$recent$storm_id %in% catalog$study$storm_id, ], states, nrc_settings$attribution$state_proximity_km)),
+  tar_target(near,       hg_state_exposure(catalog$recent[catalog$recent$storm_id %in% catalog$study$storm_id, ], states, nrc_settings$attribution$state_proximity_km)),
   tar_target(candidates, hg_history_candidates(incidents, frs, nrc_settings$matching, settings$scoring$b8_threshold, catalog$study, catalog$recent, near,
                                                nrc_settings$attribution, unlist(settings$scoring$attribution_period), settings$scoring$b8_floor)),
   tar_target(past, { ready <- facility_env[facility_env$score_ready, ]
@@ -108,11 +137,8 @@ list(
     hg_history(candidates$options, periods, cohort$storm_id, data.frame(REGISTRY_ID = ready$REGISTRY_ID, target_storm = ready$storm_id), grid, catalog$recent,
                cohort$storm_id, settings$scoring$exposure_radius_km, settings$scoring$primary_weighting, settings$scoring$exposure_rule) }),
 
-  # Step 4: score and rank
+  # Step 4: score, rank & TX-only TCEQ outcomes
   tar_target(scored, hg_score_cohort(facility_env, past, unlist(settings$scoring$weightings), settings$scoring$beta, settings$scoring$ready)),
-
-  # TCEQ spill records (Texas only; empty for the other states). Used only to describe results at the end; they never enter the score.
-  # The two files are private review records: they come from Drive, and must stay out of the public repository.
   if (startsWith(profile, "tx")) list(
     tar_target(tceq_files, file.path(dat, c("tceq_adjudicated_consensus_127.csv", "tceq_nrc_overlap_enriched.csv")), format = "file"),
     tar_target(tceq, { rd <- function(f) as.data.frame(readr::read_csv(f, col_types = readr::cols(.default = "c"), progress = FALSE))
@@ -122,35 +148,30 @@ list(
   ) else tar_target(tceq, NULL),
   tar_target(tceq_pairs, if (!is.null(tceq)) unique(tceq$facility_linked[c("target_storm", "REGISTRY_ID")])),
 
-  # Step 5: certification and turnover (ONE BRANCH PER STORM), then outputs
+  # Step 5: certification, turnover & verified outputs
   tar_target(cert_settings, { z <- c(settings$scoring$certification, ready = settings$scoring$ready, cores = 1L); z$mc_scenarios <- mc_draws; z }),
-  tar_target(study, hg_certification_study(environment$data, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings),
+  tar_target(study,      hg_certification_study(environment$data, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings),
              pattern = map(storm_ids, environment), iteration = "list"),
-  tar_target(final, hg_study_outcomes(hg_combine(unname(study)), cert_settings, past$contributions, facility_env, periods, tceq_pairs)),
-  tar_target(extra, hg_certification_supplement(environment$data, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings, past$denominators),
+  tar_target(final,      { if (!length(scoreable_storms(facility_env, settings$scoring$ready))) stop("No scoreable storms (need at least two ready facilities)")
+                           hg_study_outcomes(hg_combine(unname(study)), cert_settings, past$contributions, facility_env, periods, tceq_pairs) }),
+  tar_target(extra,      hg_certification_supplement(environment$data, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings, past$denominators),
              pattern = map(storm_ids, environment), iteration = "list"),
   tar_target(supplement, { x <- hg_combine(unname(extra)); x$facility <- final$facility; x <- hg_supplement_outcomes(x, cert_settings, tceq)
                            x$nominal_outside$facility_position <- NULL; x }),
-  tar_target(headlines, hg_study_headlines(final, tag)),
-  # Storms whose exact turnover is too large to compute are listed in the limitations table, not treated as an error
-  # A storm with no facility within reach has nothing to rank, so it is expected to be absent from the certification
-  # Step 6: third score, adding context factors (RMP so far). Nothing above depends on it. (ONE BRANCH PER STORM where marked)
-  # The EPA state file comes from Drive, so that its contents stay fixed.
-  tar_target(program_file, file.path(dat, sprintf("state_combined_%s.zip", tolower(settings$state_abbr))), format = "file"),
-  tar_target(context, hg_frs_context(frs, program_file, paste0(settings$state_abbr, "_ENVIRONMENTAL_INTEREST_FILE.CSV"))),
-  tar_target(context_env, hg_attach_context(environment$data, context, settings$scoring$ready), pattern = map(environment), iteration = "list"),
-  tar_target(context_branch, hg_context_study(context_env, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings),
-             pattern = map(storm_ids, context_env), iteration = "list"),
-  tar_target(context_final, hg_combine(unname(context_branch))),
-  tar_target(context_changes, hg_context_compare(context_final$facility, final$facility[final$facility$formulation == "consequence", ],
-                                                 do.call(rbind, unname(context_env)), unlist(cert_settings$ks))),
-  tar_target(context_reports, { stopifnot(all(context_final$turnover$replay_agree), setequal(context_final$certification$target_storm, final$certification$target_storm))
-    c(hg_table(paste0(tag, "_context_coverage"), context$summary), hg_table(paste0(tag, "_context_certification"), context_final$certification),
-      hg_table(paste0(tag, "_context_turnover"), context_final$turnover), hg_table(paste0(tag, "_context_changes"), context_changes)) }, format = "file"),
-
-  tar_target(passed, { stopifnot(length(scored) == 4, setequal(final$certification$target_storm, facility_env$storm_id[facility_env$score_ready]), is.null(supplement$limitations),
-                                 all(final$turnover$replay_agree), all(final$solver_ilp$agree == final$solver_ilp$checked),
-                                 all(final$solver_replay$agree == final$solver_replay$replayed), all(final$leakage$clean)); TRUE }),
+  tar_target(headlines,  hg_study_headlines(final, tag)),
+  tar_target(passed, {
+    exp_wt <- unlist(settings$scoring$weightings); exp_st <- scoreable_storms(facility_env, settings$scoring$ready)
+    if (!is.list(scored) || !setequal(names(scored), exp_wt)) stop("Scored cohort missing expected weightings")
+    cert <- require_table(final$certification, "target_storm", "Certification")
+    turn <- require_table(final$turnover, "replay_agree", "Turnover")
+    ilp  <- require_table(final$solver_ilp, c("agree", "checked"), "ILP verification")
+    rep  <- require_table(final$solver_replay, c("agree", "replayed"), "Bound replay")
+    leak <- require_table(final$leakage, "clean", "Leakage")
+    stopifnot(setequal(cert$target_storm, exp_st), !NROW(final$limitations), !NROW(supplement$limitations),
+              all(turn$replay_agree %in% TRUE), !anyNA(ilp[c("agree", "checked")]), all(ilp$agree == ilp$checked),
+              !anyNA(rep[c("agree", "replayed")]), all(rep$agree == rep$replayed), all(leak$clean %in% TRUE))
+    TRUE
+  }),
   tar_target(reports, { passed; c(hg_table(paste0(tag, "_headlines"), headlines), hg_table(paste0(tag, "_storms"), storm_summary), hg_table(paste0(tag, "_input_files"), input_list),
                                   hg_table(paste0(tag, "_certification"), final$certification), hg_table(paste0(tag, "_turnover"), final$turnover),
                                   hg_table(paste0(tag, "_environment_vs_history"), final$environment_vs_history),
@@ -158,5 +179,42 @@ list(
                                   unlist(lapply(intersect(c("recall", "paired", "bootstrap"), names(final)), function(n) hg_table(paste0(tag, "_", n), final[[n]]))),
                                   unlist(lapply(names(Filter(is.data.frame, supplement)), function(n) hg_table(paste0(tag, "_", n), supplement[[n]]))),
                                   hg_figure(paste0(tag, "_certification"), hg_fig_certification(final$certification)),
-                                  hg_figure(paste0(tag, "_turnover"), hg_fig_turnover(final$turnover))) }, format = "file")
+                                  hg_figure(paste0(tag, "_turnover"), hg_fig_turnover(final$turnover))) }, format = "file"),
+
+  # Step 6: context-adjusted third score (does not modify the existing scoring targets; reports gated by `passed`)
+  tar_target(program_file,     file.path(dat, sprintf("state_combined_%s.zip", tolower(settings$state_abbr))), format = "file"),
+  tar_target(mines_file,       file.path(dat, "mrds-csv.zip"), format = "file"),
+  # TODO(boundary): switch SRC13/SRC14 to national or border-buffered layers to avoid state-boundary truncation
+  tar_target(hospitals_file,   fetch_layer(sources, "SRC14", sprintf("hospitals_%s.geojson", tolower(settings$state_abbr)), settings$state_abbr), format = "file"),
+  tar_target(substations_file, fetch_layer(sources, "SRC13", sprintf("substations_%s.geojson", tolower(settings$state_abbr)), settings$state_abbr), format = "file"),
+  tar_target(context_input_list, { f <- c(program_file, mines_file, hospitals_file, substations_file)
+                                   data.frame(file = substring(f, nchar(dat) + 2), bytes = file.size(f), md5 = unname(tools::md5sum(f))) }),
+  tar_target(context_layers,   list(hospitals = hg_geojson_points(hospitals_file, list("STATUS", "OPEN")),
+                                    substations = hg_geojson_points(substations_file), mines = hg_mine_points(mines_file))),
+  # TODO(boundary): pass national/border-buffered FRS as program_frs once hg_frs_inventory() interface is confirmed
+  tar_target(context,          hg_frs_context(frs[frs$valid_coordinates %in% TRUE, ], program_file,
+                                              paste0(toupper(settings$state_abbr), "_ENVIRONMENTAL_INTEREST_FILE.CSV"),
+                                              context_layers, point_crs = settings$datum$facility_point_epsg, program_frs = frs)),
+  tar_target(context_env,      hg_attach_context(environment$data, context, settings$scoring$ready), pattern = map(environment), iteration = "list"),
+  tar_target(context_branch,   hg_context_study(context_env, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings),
+             pattern = map(storm_ids, context_env), iteration = "list"),
+  tar_target(context_final,    { if (!length(scoreable_storms(facility_env, settings$scoring$ready))) stop("No scoreable storms for context study")
+                                 hg_combine(unname(context_branch)) }),
+  tar_target(context_changes,  hg_context_compare(context_final$facility, final$facility[final$facility$formulation == "consequence", ],
+                                                  do.call(rbind, unname(context_env)), unlist(cert_settings$ks))),
+  tar_target(context_factors,  hg_context_factors(context_final$facility, final$facility[final$facility$formulation == "consequence", ],
+                                                  do.call(rbind, unname(context_env)), cert_settings$turnover_k)),
+  tar_target(context_reports,  { passed
+    turn <- require_table(context_final$turnover, "replay_agree", "Context turnover")
+    cert <- require_table(context_final$certification, "target_storm", "Context certification")
+    stopifnot(all(turn$replay_agree %in% TRUE), setequal(cert$target_storm, final$certification$target_storm))
+    c(hg_table(paste0(tag, "_context_input_files"), context_input_list), hg_table(paste0(tag, "_context_coverage"), context$summary),
+      hg_table(paste0(tag, "_context_certification"), context_final$certification), hg_table(paste0(tag, "_context_turnover"), context_final$turnover),
+      hg_table(paste0(tag, "_context_changes"), context_changes), hg_table(paste0(tag, "_context_factors"), context_factors)) }, format = "file"),
+
+  # Final checksum manifest covering both main and context reports (excludes manifest itself)
+  tar_target(report_manifest, {
+    f <- sort(unique(c(reports, context_reports)))
+    hg_table(paste0(tag, "_report_manifest"), data.frame(file = basename(f), bytes = file.size(f), md5 = unname(tools::md5sum(f))))
+  }, format = "file")
 )
