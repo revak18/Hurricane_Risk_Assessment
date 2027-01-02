@@ -134,6 +134,20 @@ list(
   tar_target(headlines, hg_study_headlines(final, tag)),
   # Storms whose exact turnover is too large to compute are listed in the limitations table, not treated as an error
   # A storm with no facility within reach has nothing to rank, so it is expected to be absent from the certification
+  # Step 6: third score, adding context factors (RMP so far). Nothing above depends on it. (ONE BRANCH PER STORM where marked)
+  # The EPA state file comes from Drive, so that its contents stay fixed.
+  tar_target(program_file, file.path(dat, sprintf("state_combined_%s.zip", tolower(settings$state_abbr))), format = "file"),
+  tar_target(context, hg_frs_context(frs, program_file, paste0(settings$state_abbr, "_ENVIRONMENTAL_INTEREST_FILE.CSV"))),
+  tar_target(context_env, hg_attach_context(environment$data, context, settings$scoring$ready), pattern = map(environment), iteration = "list"),
+  tar_target(context_branch, hg_context_study(context_env, past$contributions[past$contributions$target_storm == storm_ids, ], cert_settings),
+             pattern = map(storm_ids, context_env), iteration = "list"),
+  tar_target(context_final, hg_combine(unname(context_branch))),
+  tar_target(context_changes, hg_context_compare(context_final$facility, final$facility[final$facility$formulation == "consequence", ],
+                                                 do.call(rbind, unname(context_env)), unlist(cert_settings$ks))),
+  tar_target(context_reports, { stopifnot(all(context_final$turnover$replay_agree), setequal(context_final$certification$target_storm, final$certification$target_storm))
+    c(hg_table(paste0(tag, "_context_coverage"), context$summary), hg_table(paste0(tag, "_context_certification"), context_final$certification),
+      hg_table(paste0(tag, "_context_turnover"), context_final$turnover), hg_table(paste0(tag, "_context_changes"), context_changes)) }, format = "file"),
+
   tar_target(passed, { stopifnot(length(scored) == 4, setequal(final$certification$target_storm, facility_env$storm_id[facility_env$score_ready]), is.null(supplement$limitations),
                                  all(final$turnover$replay_agree), all(final$solver_ilp$agree == final$solver_ilp$checked),
                                  all(final$solver_replay$agree == final$solver_replay$replayed), all(final$leakage$clean)); TRUE }),
