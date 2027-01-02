@@ -57,7 +57,7 @@ fetch_layer <- function(sources, id, dest, state) {
   if (is.null(p$url)) stop(id, " has no download link in sources.csv")
   dir.create(dirname(dest), recursive = TRUE, showWarnings = FALSE)
   if (!file.exists(dest)) {
-    part <- sub("\\.geojson$", "_part.geojson", dest); hg_fetch_arcgis(p$url, part, where = gsub("{state}", state, p$where, fixed = TRUE))
+    part <- sub("\\.geojson$", "_part.geojson", dest); hg_fetch_arcgis(p$url, part, where = gsub("{state}", state, p$where, fixed = TRUE), batch = 100)   # more IDs make the link too long
     if (!file.rename(part, dest)) { unlink(part); stop("Could not save ", dest) }
     message("Downloaded ", basename(dest))
   }
@@ -184,13 +184,12 @@ list(
   # Step 6: context-adjusted third score (does not modify the existing scoring targets; reports gated by `passed`)
   tar_target(program_file,     file.path(dat, sprintf("state_combined_%s.zip", tolower(settings$state_abbr))), format = "file"),
   tar_target(mines_file,       file.path(dat, "mrds-csv.zip"), format = "file"),
-  # TODO(boundary): switch SRC13/SRC14 to national or border-buffered layers to avoid state-boundary truncation
+  # TODO(boundary): switch SRC14 to a national or border-buffered layer to avoid state-boundary truncation
   tar_target(hospitals_file,   fetch_layer(sources, "SRC14", sprintf("hospitals_%s.geojson", tolower(settings$state_abbr)), settings$state_abbr), format = "file"),
-  tar_target(substations_file, fetch_layer(sources, "SRC13", sprintf("substations_%s.geojson", tolower(settings$state_abbr)), settings$state_abbr), format = "file"),
-  tar_target(context_input_list, { f <- c(program_file, mines_file, hospitals_file, substations_file)
+  tar_target(context_input_list, { f <- c(program_file, mines_file, hospitals_file)
                                    data.frame(file = substring(f, nchar(dat) + 2), bytes = file.size(f), md5 = unname(tools::md5sum(f))) }),
   tar_target(context_layers,   list(hospitals = hg_geojson_points(hospitals_file, list("STATUS", "OPEN")),
-                                    substations = hg_geojson_points(substations_file), mines = hg_mine_points(mines_file))),
+                                    mines = hg_mine_points(mines_file))),
   # TODO(boundary): pass national/border-buffered FRS as program_frs once hg_frs_inventory() interface is confirmed
   tar_target(context,          hg_frs_context(frs[frs$valid_coordinates %in% TRUE, ], program_file,
                                               paste0(toupper(settings$state_abbr), "_ENVIRONMENTAL_INTEREST_FILE.CSV"),
