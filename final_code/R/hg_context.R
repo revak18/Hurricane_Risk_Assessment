@@ -1,13 +1,13 @@
 # Context-adjusted factors, separate from cached consequence/release targets.
-# Seven yes/no factors. On site (REGISTRY_ID): RMP (SRC17), major/POTW wastewater (SRC16).
+# Six yes/no factors. On site (REGISTRY_ID): RMP (SRC17), major/POTW wastewater (SRC16).
 # Within 1 km in the configured projected CRS (includes on-site): Superfund & brownfields (SRC16),
-#   hospitals (SRC14), substations (SRC13), mines (SRC06).
+#   hospitals (SRC14), mines (SRC06). Substations are left out: SRC13 has no Texas or Louisiana records.
 # All are recent snapshots: they do not show activity or status at the time of a storm.
 # Requires: readr, sf, RANN; hg_core.R (%||%, hg_lgl, hg_num, hg_coords); hg_scoring.R (hg_history_bounds, hg_priority);
 #   hg_certification.R (hg_assignment_graph, hg_storm_states, hg_certify_storm);
 #   hg_turnover.R (hg_turnover); hg_verification.R (hg_replay_turnover); hg_sensitivity.R (hg_monte_carlo, hg_combine)
 
-.hg_context_flags <- paste0(c("rmp", "wastewater", "superfund", "brownfields", "hospitals", "substations", "mines"), "_flag")
+.hg_context_flags <- paste0(c("rmp", "wastewater", "superfund", "brownfields", "hospitals", "mines"), "_flag")
 
 .hg_chk_ready <- function(ready) {
   if (!is.character(ready) || length(ready) != 1L || is.na(ready) || !nzchar(ready)) stop("ready must name one column")
@@ -70,7 +70,7 @@
   .hg_chk_flags(e, .hg_context_flags, "env")
   if (!"context_count" %in% names(e) || !is.numeric(e$context_count) ||
       any(!is.finite(e$context_count)) || any(e$context_count != rowSums(e[.hg_context_flags])))
-    stop("env context_count must equal the sum of its seven flags")
+    stop("env context_count must equal the sum of its factor flags")
   list(b = b, e = e)
 }
 
@@ -145,9 +145,9 @@ hg_geojson_points <- function(path, keep = NULL) {
   data.frame(latitude = xy[, 2], longitude = xy[, 1])
 }
 
-# One row per registry facility with a 0/1 flag for all 7 factors. Empty layers or missing facility coords stop the run.
-# Proximity sources must cover the facility footprint plus radius_m, including across state boundaries;
-# coverage is verified upstream. program_frs coordinates must use point_crs.
+# One row per registry facility with a 0/1 flag for each factor. Empty layers or missing facility coords stop the run.
+# Hospital, Superfund and brownfield points stop at the state line, so sites just across a border are missed.
+# Only the mines file is national. program_frs coordinates must use point_crs.
 hg_frs_context <- function(frs, rmp_zip, member = NULL, layers, radius_m = 1000, point_crs = 4269, crs = 5070, program_frs = frs) {
   if (length(miss <- setdiff(c("REGISTRY_ID", "INTEREST_TYPES", "LATITUDE83", "LONGITUDE83"), names(frs))))
     stop("frs lacks: ", paste(miss, collapse = ", "))
@@ -157,7 +157,7 @@ hg_frs_context <- function(frs, rmp_zip, member = NULL, layers, radius_m = 1000,
   if (is.na(target) || !isFALSE(sf::st_is_longlat(target)) || !isTRUE(target$units_gdal %in% c("metre", "meter", "metres", "meters")))
     stop("crs must be a projected CRS with metre units")
 
-  required <- c("hospitals", "substations", "mines"); nm <- names(layers)
+  required <- c("hospitals", "mines"); nm <- names(layers)
   if (!is.list(layers) || length(layers) != length(required) || is.null(nm) ||
       anyNA(nm) || any(!nzchar(nm)) || anyDuplicated(nm) || !setequal(nm, required))
     stop("layers must contain exactly: ", paste(required, collapse = ", "))
